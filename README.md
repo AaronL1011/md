@@ -22,4 +22,6 @@ CDN give style. no internet first time = no pretty.
 go build -o md .
 ```
 
-put `md` on PATH. done. ooga.
+```
+sudo mv md /usr/local/bin/
+```
