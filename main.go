@@ -423,6 +423,56 @@ const pageTemplate = `<!DOCTYPE html>
   mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "default" });
   await mermaid.run({ querySelector: "pre.mermaid" });
 
+  // Mermaid's dark theme paints all node labels in a light color, which is
+  // unreadable when an author fills a box with a bright color (classDef
+  // fill:#ff6b6b, sequence actor colors, etc.). After render, detect each
+  // box's fill luminance and force a dark label onto bright boxes so they
+  // stay legible. Mermaid 11 flowcharts render labels as HTML inside
+  // <foreignObject> (CSS color); sequence/state/class diagrams use <text>
+  // (SVG fill), so handle both.
+  function parseColor(c) {
+    if (!c) return null;
+    c = c.trim();
+    let m;
+    if ((m = c.match(/^#([0-9a-f]{6})$/i)) || (m = c.match(/^#([0-9a-f]{3})$/i))) {
+      let hex = m[1];
+      if (hex.length === 3) hex = hex.split("").map((x) => x + x).join("");
+      return { r: parseInt(hex.slice(0, 2), 16), g: parseInt(hex.slice(2, 4), 16), b: parseInt(hex.slice(4, 6), 16) };
+    }
+    if ((m = c.match(/rgba?\(([^)]+)\)/i))) {
+      const p = m[1].split(",").map((s) => parseFloat(s));
+      return { r: p[0], g: p[1], b: p[2] };
+    }
+    return null;
+  }
+  function luminance(c) {
+    const p = parseColor(c);
+    if (!p) return null;
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(p.r) + 0.7152 * f(p.g) + 0.0722 * f(p.b);
+  }
+  const INK = "#1f2328"; // GitHub dark-mode foreground
+  function fixMermaidContrast(root) {
+    root.querySelectorAll("g.node, g.actor, g.cluster").forEach((g) => {
+      // Prefer Mermaid's own fill shape (.label-container); fall back to the
+      // first geometric primitive so cylinders (<path>), actors (<rect>),
+      // states (<rect>/<circle>), etc. are all covered.
+      const shape = g.querySelector(".label-container") ||
+        g.querySelector("rect, polygon, circle, ellipse, path");
+      if (!shape) return;
+      const fill = shape.getAttribute("fill") || getComputedStyle(shape).fill;
+      if (!fill || fill === "none" || fill === "transparent") return;
+      const lum = luminance(fill);
+      // Only intervene on bright fills; dark fills keep the theme's light label.
+      if (lum == null || lum <= 0.3) return;
+      g.querySelectorAll("text").forEach((t) => { t.style.setProperty("fill", INK, "important"); });
+      g.querySelectorAll("foreignObject").forEach((fo) => {
+        fo.querySelectorAll("*").forEach((el) => { el.style.setProperty("color", INK, "important"); });
+      });
+    });
+  }
+  if (dark) document.querySelectorAll("pre.mermaid").forEach(fixMermaidContrast);
+
   const EXPAND = '<svg class="i-expand" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 1h4a.5.5 0 0 1 0 1H2.707l3.147 3.146a.5.5 0 0 1-.708.708L2 2.707V5.5a.5.5 0 0 1-1 0v-4A.5.5 0 0 1 1.5 1Zm9 0h4a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-1 0V2.707l-3.146 3.147a.5.5 0 0 1-.708-.708L13.293 2H10.5a.5.5 0 0 1 0-1Zm-9 9a.5.5 0 0 1 .5.5v2.793l3.146-3.147a.5.5 0 0 1 .708.708L2.707 14H5.5a.5.5 0 0 1 0 1h-4a.5.5 0 0 1-.5-.5v-4a.5.5 0 0 1 .5-.5Zm13 0a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-.5.5h-4a.5.5 0 0 1 0-1h2.793l-3.147-3.146a.5.5 0 0 1 .708-.708L14 13.293V10.5a.5.5 0 0 1 .5-.5Z"></path></svg>';
   const COLLAPSE = '<svg class="i-collapse" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5.5 1a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-.5.5h-4a.5.5 0 0 1 0-1h2.793L1.146 1.854a.5.5 0 0 1 .708-.708L5 4.293V1.5a.5.5 0 0 1 .5-.5Zm5 0a.5.5 0 0 1 .5.5v2.793l3.146-3.147a.5.5 0 0 1 .708.708L11.707 5H14.5a.5.5 0 0 1 0 1h-4a.5.5 0 0 1-.5-.5v-4a.5.5 0 0 1 .5-.5ZM1 10.5a.5.5 0 0 1 .5-.5h4a.5.5 0 0 1 .5.5v4a.5.5 0 0 1-1 0v-2.793l-3.146 3.147a.5.5 0 0 1-.708-.708L4.293 11H1.5a.5.5 0 0 1-.5-.5Zm9.5-.5h4a.5.5 0 0 1 0 1h-2.793l3.147 3.146a.5.5 0 0 1-.708.708L11 11.707V14.5a.5.5 0 0 1-1 0v-4a.5.5 0 0 1 .5-.5Z"></path></svg>';
 
